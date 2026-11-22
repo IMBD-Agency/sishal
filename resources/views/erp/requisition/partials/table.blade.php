@@ -58,6 +58,9 @@
                             <a href="{{ route('requisition.show', $req->id) }}" class="btn btn-sm btn-light border action-circle shadow-none" title="View Details">
                                 <i class="fas fa-eye text-primary"></i>
                             </a>
+                            <a href="{{ route('requisition.export.single.excel', $req->id) }}" class="btn btn-sm btn-light border action-circle shadow-none" title="Download Excel">
+                                <i class="fas fa-file-excel text-success"></i>
+                            </a>
                             @if($req->status === 'pending')
                                 @can('edit requisitions')
                                     <a href="{{ route('requisition.edit', $req->id) }}" class="btn btn-sm btn-light border action-circle shadow-none" title="Edit">

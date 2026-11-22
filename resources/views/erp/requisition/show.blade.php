@@ -25,9 +25,12 @@
                         <h4 class="fw-bold mb-0 text-dark">Requisition Details</h4>
                     </div>
                 </div>
-                <div class="col-md-5 text-md-end mt-3 mt-md-0 d-flex justify-content-md-end gap-2">
+                <div class="col-md-5 text-md-end mt-3 mt-md-0 d-flex justify-content-md-end gap-2 flex-wrap">
                     <a href="{{ route('requisition.index') }}" class="btn btn-light fw-bold shadow-sm">
                         <i class="fas fa-arrow-left me-2"></i>Back
+                    </a>
+                    <a href="{{ route('requisition.export.single.excel', $requisition->id) }}" class="btn btn-outline-success fw-bold shadow-sm">
+                        <i class="fas fa-file-excel me-2"></i>Download Excel
                     </a>
                     @if(in_array($requisition->status, ['pending', 'partially_fulfilled']))
                         @can('process requisitions')
@@ -142,9 +145,16 @@
                 <!-- Items Column -->
                 <div class="col-lg-8">
                     <div class="premium-card">
-                        <div class="card-header bg-white border-bottom p-4 d-flex justify-content-between align-items-center">
-                            <h6 class="fw-bold mb-0 text-uppercase text-muted small">Requested Items List</h6>
-                            <span class="badge bg-primary px-3 py-2">{{ count($requisition->items) }} Products</span>
+                        <div class="card-header bg-white border-bottom p-4 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <div class="d-flex align-items-center gap-2">
+                                <h6 class="fw-bold mb-0 text-uppercase text-muted small">Requested Items List</h6>
+                                <span class="badge bg-primary px-3 py-2">{{ count($requisition->items) }} Products</span>
+                            </div>
+                            <div>
+                                <a href="{{ route('requisition.export.single.excel', $requisition->id) }}" class="btn btn-sm btn-success fw-bold shadow-sm">
+                                    <i class="fas fa-file-excel me-1"></i> Download Excel
+                                </a>
+                            </div>
                         </div>
                         <div class="card-body p-0">
                             <div class="table-responsive">

@@ -14,6 +14,12 @@ use App\Models\WarehouseProductStock;
 use App\Models\ProductVariationStock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use PhpOffice\PhpSpreadsheet\Style\Alignment;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Style\Border;
+use PhpOffice\PhpSpreadsheet\Style\Color;
 
 class RequisitionController extends Controller
 {
@@ -238,6 +244,223 @@ class RequisitionController extends Controller
             'transfers',
         ])->findOrFail($id);
         return view('erp.requisition.show', compact('requisition'));
+    }
+
+    public function exportSingleExcel($id)
+    {
+        if (!auth()->user()->hasPermissionTo('view requisitions')) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $requisition = Requisition::with([
+            'items.product.category',
+            'items.product.unit',
+            'items.variation.combinations.attribute',
+            'items.variation.combinations.attributeValue',
+            'branch',
+            'warehouse',
+            'creator',
+            'transfers',
+        ])->findOrFail($id);
+
+        $spreadsheet = new Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $safeReqNumber = preg_replace('/[^A-Za-z0-9_-]/', '_', $requisition->requisition_number);
+        $sheet->setTitle('Requisition ' . substr($safeReqNumber, -12));
+
+        // Title Block
+        $sheet->setCellValue('A1', 'REQUISITION DETAILS - ' . $requisition->requisition_number);
+        $sheet->mergeCells('A1:J1');
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14)->setColor(new Color(Color::COLOR_WHITE));
+        $sheet->getStyle('A1')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle('A1')->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+        $sheet->getRowDimension(1)->setRowHeight(32);
+        $sheet->getStyle('A1:J1')->getFill()->setFillType(Fill::FILL_SOLID)
+              ->getStartColor()->setRGB('1E293B');
+
+        // Metadata block
+        $meta = [
+            ['Requisition No:', $requisition->requisition_number, 'Date:', \Carbon\Carbon::parse($requisition->requisition_date)->format('d M, Y')],
+            ['Requesting Branch:', optional($requisition->branch)->name ?? '—', 'Source Warehouse:', optional($requisition->warehouse)->name ?? '—'],
+            ['Requested By:', optional($requisition->creator)->name ?? '—', 'Status:', strtoupper(str_replace('_', ' ', $requisition->display_status))],
+        ];
+
+        $rowNum = 3;
+        foreach ($meta as $m) {
+            $sheet->setCellValue('A' . $rowNum, $m[0]);
+            $sheet->setCellValue('B' . $rowNum, $m[1]);
+            $sheet->mergeCells('B' . $rowNum . ':D' . $rowNum);
+            $sheet->getStyle('A' . $rowNum)->getFont()->setBold(true)->getColor()->setRGB('475569');
+
+            $sheet->setCellValue('F' . $rowNum, $m[2]);
+            $sheet->setCellValue('G' . $rowNum, $m[3]);
+            $sheet->mergeCells('G' . $rowNum . ':J' . $rowNum);
+            $sheet->getStyle('F' . $rowNum)->getFont()->setBold(true)->getColor()->setRGB('475569');
+
+            $sheet->getRowDimension($rowNum)->setRowHeight(20);
+            $rowNum++;
+        }
+
+        if (!empty($requisition->notes)) {
+            $sheet->setCellValue('A' . $rowNum, 'Notes:');
+            $sheet->setCellValue('B' . $rowNum, $requisition->notes);
+            $sheet->mergeCells('B' . $rowNum . ':J' . $rowNum);
+            $sheet->getStyle('A' . $rowNum)->getFont()->setBold(true)->getColor()->setRGB('475569');
+            $sheet->getRowDimension($rowNum)->setRowHeight(20);
+            $rowNum++;
+        }
+
+        $rowNum++; // blank row
+
+        // Table Header
+        $headerRow = $rowNum;
+        $headers = [
+            'A' => ['#', Alignment::HORIZONTAL_CENTER],
+            'B' => ['Product Details', Alignment::HORIZONTAL_LEFT],
+            'C' => ['Category', Alignment::HORIZONTAL_LEFT],
+            'D' => ['Style No / SKU', Alignment::HORIZONTAL_CENTER],
+            'E' => ['Variant', Alignment::HORIZONTAL_CENTER],
+            'F' => ['Unit', Alignment::HORIZONTAL_CENTER],
+            'G' => ['Requested Qty', Alignment::HORIZONTAL_RIGHT],
+            'H' => ['Fulfilled Qty', Alignment::HORIZONTAL_RIGHT],
+            'I' => ['Pending Qty', Alignment::HORIZONTAL_RIGHT],
+            'J' => ['Warehouse Stock', Alignment::HORIZONTAL_RIGHT],
+        ];
+
+        foreach ($headers as $col => $info) {
+            $sheet->setCellValue($col . $headerRow, $info[0]);
+            $sheet->getStyle($col . $headerRow)->getAlignment()->setHorizontal($info[1]);
+        }
+
+        $sheet->getStyle("A{$headerRow}:J{$headerRow}")->getFont()->setBold(true)->setColor(new Color(Color::COLOR_WHITE));
+        $sheet->getStyle("A{$headerRow}:J{$headerRow}")->getFill()->setFillType(Fill::FILL_SOLID)
+              ->getStartColor()->setRGB('2D5A4C');
+        $sheet->getRowDimension($headerRow)->setRowHeight(25);
+        $sheet->getStyle("A{$headerRow}:J{$headerRow}")->getAlignment()->setVertical(Alignment::VERTICAL_CENTER);
+
+        $rowNum++;
+        $startDataRow = $rowNum;
+        $sl = 1;
+
+        if ($requisition->items->isEmpty()) {
+            $sheet->setCellValue('A' . $rowNum, 'No items found in this requisition.');
+            $sheet->mergeCells("A{$rowNum}:J{$rowNum}");
+            $sheet->getStyle('A' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getRowDimension($rowNum)->setRowHeight(25);
+            $rowNum++;
+        } else {
+            foreach ($requisition->items as $item) {
+                // Stock calculation
+                $stock = 0;
+                if ($item->variation_id) {
+                    $vs = ProductVariationStock::where('variation_id', $item->variation_id)
+                        ->where(function($q) use ($requisition) {
+                            $q->where('branch_id', $requisition->warehouse_id)
+                              ->orWhere('warehouse_id', $requisition->warehouse_id);
+                        })
+                        ->first();
+                    $stock = $vs ? $vs->quantity : 0;
+                } else {
+                    $bs = BranchProductStock::where('product_id', $item->product_id)
+                        ->where('branch_id', $requisition->warehouse_id)
+                        ->first();
+                    if ($bs) {
+                        $stock = $bs->quantity;
+                    } else {
+                        $ws = WarehouseProductStock::where('product_id', $item->product_id)
+                            ->where('warehouse_id', $requisition->warehouse_id)
+                            ->first();
+                        $stock = $ws ? $ws->quantity : 0;
+                    }
+                }
+
+                // Variation label
+                $comboParts = [];
+                if ($item->variation && $item->variation->combinations && $item->variation->combinations->count()) {
+                    foreach ($item->variation->combinations as $combo) {
+                        $val = $combo->attributeValue->value ?? null;
+                        if ($val) $comboParts[] = $val;
+                    }
+                }
+                $varLabel = implode(' / ', $comboParts) ?: (optional($item->variation)->name ?: '—');
+                $pendingQty = max(0, $item->quantity - $item->fulfilled_quantity);
+                $unitName = optional(optional($item->product)->unit)->name ?? '—';
+
+                $sheet->setCellValue('A' . $rowNum, $sl);
+                $sheet->setCellValue('B' . $rowNum, optional($item->product)->name ?? '—');
+                $sheet->setCellValue('C' . $rowNum, optional(optional($item->product)->category)->name ?? 'General');
+                $sheet->setCellValue('D' . $rowNum, optional($item->product)->style_number ?? optional($item->product)->sku ?? '—');
+                $sheet->setCellValue('E' . $rowNum, $varLabel);
+                $sheet->setCellValue('F' . $rowNum, $unitName);
+                $sheet->setCellValue('G' . $rowNum, (float)$item->quantity);
+                $sheet->setCellValue('H' . $rowNum, (float)$item->fulfilled_quantity);
+                $sheet->setCellValue('I' . $rowNum, (float)$pendingQty);
+                $sheet->setCellValue('J' . $rowNum, (float)$stock);
+
+                // Alignments
+                $sheet->getStyle('A' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle('B' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+                $sheet->getStyle('C' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_LEFT);
+                $sheet->getStyle('D' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle('E' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle('F' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+                $sheet->getStyle('G' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                $sheet->getStyle('H' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                $sheet->getStyle('I' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+                $sheet->getStyle('J' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+
+                // Alternating row styling
+                if ($sl % 2 == 0) {
+                    $sheet->getStyle("A{$rowNum}:J{$rowNum}")->getFill()->setFillType(Fill::FILL_SOLID)
+                          ->getStartColor()->setRGB('F8FAFC');
+                }
+                $sheet->getRowDimension($rowNum)->setRowHeight(22);
+
+                $sl++;
+                $rowNum++;
+            }
+
+            $lastDataRow = $rowNum - 1;
+
+            // Total Summary Row
+            $sheet->setCellValue('A' . $rowNum, 'Total');
+            $sheet->mergeCells("A{$rowNum}:F{$rowNum}");
+            $sheet->getStyle('A' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->setCellValue('G' . $rowNum, "=SUM(G{$startDataRow}:G{$lastDataRow})");
+            $sheet->setCellValue('H' . $rowNum, "=SUM(H{$startDataRow}:H{$lastDataRow})");
+            $sheet->setCellValue('I' . $rowNum, "=SUM(I{$startDataRow}:I{$lastDataRow})");
+            $sheet->setCellValue('J' . $rowNum, '—');
+
+            $sheet->getStyle("G{$rowNum}:I{$rowNum}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->getStyle('J' . $rowNum)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("A{$rowNum}:J{$rowNum}")->getFont()->setBold(true);
+            $sheet->getStyle("A{$rowNum}:J{$rowNum}")->getFill()->setFillType(Fill::FILL_SOLID)
+                  ->getStartColor()->setRGB('E2E8F0');
+            $sheet->getRowDimension($rowNum)->setRowHeight(24);
+        }
+
+        // Borders
+        $tableEndRow = $requisition->items->isEmpty() ? ($rowNum - 1) : $rowNum;
+        $tableRange = "A{$headerRow}:J{$tableEndRow}";
+        $sheet->getStyle($tableRange)->getBorders()->getAllBorders()->setBorderStyle(Border::BORDER_THIN)
+              ->getColor()->setRGB('CBD5E1');
+
+        if (!$requisition->items->isEmpty()) {
+            $sheet->getStyle("A{$rowNum}:J{$rowNum}")->getBorders()->getBottom()->setBorderStyle(Border::BORDER_DOUBLE);
+        }
+
+        // Auto-size columns
+        foreach (range('A', 'J') as $col) {
+            $sheet->getColumnDimension($col)->setAutoSize(true);
+        }
+
+        $filename = 'Requisition_' . $safeReqNumber . '_' . date('Ymd_His') . '.xlsx';
+        $filePath = storage_path('app/public/' . $filename);
+
+        $writer = new Xlsx($spreadsheet);
+        $writer->save($filePath);
+
+        return response()->download($filePath, $filename)->deleteFileAfterSend(true);
     }
 
     public function edit($id)

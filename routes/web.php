@@ -633,6 +633,7 @@ Route::prefix('erp')->middleware(['auth', 'admin'])->group(function () {
     Route::get('/requisition', [\App\Http\Controllers\Erp\RequisitionController::class, 'index'])->name('requisition.index');
     Route::get('/requisition/create', [\App\Http\Controllers\Erp\RequisitionController::class, 'create'])->name('requisition.create');
     Route::post('/requisition', [\App\Http\Controllers\Erp\RequisitionController::class, 'store'])->name('requisition.store');
+    Route::get('/requisition/{id}/export-excel', [\App\Http\Controllers\Erp\RequisitionController::class, 'exportSingleExcel'])->name('requisition.export.single.excel');
     Route::get('/requisition/{id}/edit', [\App\Http\Controllers\Erp\RequisitionController::class, 'edit'])->name('requisition.edit');
     Route::put('/requisition/{id}', [\App\Http\Controllers\Erp\RequisitionController::class, 'update'])->name('requisition.update');
     Route::get('/requisition/{id}', [\App\Http\Controllers\Erp\RequisitionController::class, 'show'])->name('requisition.show');
