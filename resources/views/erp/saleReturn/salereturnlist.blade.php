@@ -2,6 +2,41 @@
 
 @section('title', 'Sale Return List')
 
+@push('css')
+<style>
+    .return-type-group .btn {
+        transition: all 0.15s ease-in-out;
+    }
+    .return-type-group .btn-check:checked + .btn-outline-secondary {
+        background-color: #495057 !important;
+        border-color: #495057 !important;
+        color: #ffffff !important;
+    }
+    .return-type-group .btn-outline-primary {
+        color: #0d6efd !important;
+        border-color: #0d6efd !important;
+        background-color: #ffffff !important;
+    }
+    .return-type-group .btn-outline-primary:hover,
+    .return-type-group .btn-check:checked + .btn-outline-primary {
+        background-color: #0d6efd !important;
+        border-color: #0d6efd !important;
+        color: #ffffff !important;
+    }
+    .return-type-group .btn-outline-warning {
+        color: #b45309 !important;
+        border-color: #f59e0b !important;
+        background-color: #ffffff !important;
+    }
+    .return-type-group .btn-outline-warning:hover,
+    .return-type-group .btn-check:checked + .btn-outline-warning {
+        background-color: #f59e0b !important;
+        border-color: #f59e0b !important;
+        color: #1f2937 !important;
+    }
+</style>
+@endpush
+
 @section('body')
     @include('erp.components.sidebar')
     <div class="main-content" id="mainContent">
@@ -35,19 +70,36 @@
                 </div>
                 <div class="card-body p-4">
                     <form action="{{ route('saleReturn.list') }}" method="GET" id="filterForm">
-                        <!-- Report Type Radios -->
-                        <div class="d-flex gap-4 mb-4">
-                            <div class="form-check custom-radio">
-                                <input class="form-check-input report-type-radio" type="radio" name="report_type" id="report_daily" value="daily" {{ request('report_type', 'yearly') == 'daily' ? 'checked' : '' }}>
-                                <label class="form-check-label fw-bold small text-muted" for="report_daily">Daily Reports</label>
+                        <!-- Report Type Radios & Return Source Filter -->
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+                            <div class="d-flex gap-4">
+                                <div class="form-check custom-radio">
+                                    <input class="form-check-input report-type-radio" type="radio" name="report_type" id="report_daily" value="daily" {{ request('report_type', 'yearly') == 'daily' ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-bold small text-muted" for="report_daily">Daily Reports</label>
+                                </div>
+                                <div class="form-check custom-radio">
+                                    <input class="form-check-input report-type-radio" type="radio" name="report_type" id="report_monthly" value="monthly" {{ request('report_type') == 'monthly' ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-bold small text-muted" for="report_monthly">Monthly Reports</label>
+                                </div>
+                                <div class="form-check custom-radio">
+                                    <input class="form-check-input report-type-radio" type="radio" name="report_type" id="report_yearly" value="yearly" {{ request('report_type', 'yearly') == 'yearly' ? 'checked' : '' }}>
+                                    <label class="form-check-label fw-bold small text-muted" for="report_yearly">Yearly Reports</label>
+                                </div>
                             </div>
-                            <div class="form-check custom-radio">
-                                <input class="form-check-input report-type-radio" type="radio" name="report_type" id="report_monthly" value="monthly" {{ request('report_type') == 'monthly' ? 'checked' : '' }}>
-                                <label class="form-check-label fw-bold small text-muted" for="report_monthly">Monthly Reports</label>
-                            </div>
-                            <div class="form-check custom-radio">
-                                <input class="form-check-input report-type-radio" type="radio" name="report_type" id="report_yearly" value="yearly" {{ request('report_type', 'yearly') == 'yearly' ? 'checked' : '' }}>
-                                <label class="form-check-label fw-bold small text-muted" for="report_yearly">Yearly Reports</label>
+
+                            <div class="btn-group btn-group-sm return-type-group" role="group" aria-label="Return Type Filter">
+                                <input type="radio" class="btn-check return-type-radio" name="return_type" id="type_all" value="" {{ !request('return_type') ? 'checked' : '' }}>
+                                <label class="btn btn-outline-secondary fw-semibold px-3" for="type_all">All</label>
+
+                                <input type="radio" class="btn-check return-type-radio" name="return_type" id="type_sale_return" value="sale_return" {{ request('return_type') == 'sale_return' ? 'checked' : '' }}>
+                                <label class="btn btn-outline-primary fw-semibold px-3" for="type_sale_return">
+                                    <i class="fas fa-undo-alt me-1"></i>Sale Return
+                                </label>
+
+                                <input type="radio" class="btn-check return-type-radio" name="return_type" id="type_exchange" value="exchange" {{ request('return_type') == 'exchange' ? 'checked' : '' }}>
+                                <label class="btn btn-outline-warning fw-semibold px-3" for="type_exchange">
+                                    <i class="fas fa-exchange-alt me-1"></i>Exchange Return
+                                </label>
                             </div>
                         </div>
 
@@ -282,6 +334,7 @@
                 $('input[name="end_date"]').val(today);
 
                 $('#report_yearly').prop('checked', true).trigger('change');
+                $('#type_all').prop('checked', true);
                 fetchReturnsData("{{ route('saleReturn.list') }}");
             });
 

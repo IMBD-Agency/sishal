@@ -15,6 +15,7 @@
                         <th class="text-center">SL</th>
                         <th>Date</th>
                         <th>R-Inv No</th>
+                        <th class="text-center">Type</th>
                         <th>S-Inv No</th>
                         <th>Customer</th>
                         <th>Mobile</th>
@@ -71,11 +72,23 @@
                                 $itemVat = round($item->total_price * $vatRate, 2);
                             }
                             $gVat += $itemVat;
+                            $isExchange = ($return->refund_type === 'exchange');
                         @endphp
-                        <tr>
+                        <tr class="{{ $isExchange ? 'table-warning' : '' }}">
                             <td class="text-center text-muted">{{ $items->firstItem() + $index }}</td>
                             <td class="text-center">{{ $return->return_date ? \Carbon\Carbon::parse($return->return_date)->format('d/m/Y') : '-' }}</td>
                             <td class="fw-bold text-dark">#SR-{{ str_pad($return->id, 5, '0', STR_PAD_LEFT) }}</td>
+                            <td class="text-center">
+                                @if($isExchange)
+                                    <span class="badge bg-warning text-dark">
+                                        <i class="fas fa-exchange-alt me-1"></i>Exchange
+                                    </span>
+                                @else
+                                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle">
+                                        <i class="fas fa-undo-alt me-1"></i>Sale Return
+                                    </span>
+                                @endif
+                            </td>
                             <td>
                                  <a href="{{ route('pos.show', $return->pos_sale_id) }}" class="text-decoration-none text-primary fw-600">
                                     {{ $return->posSale->sale_number ?? '-' }}
@@ -112,12 +125,12 @@
                              </td>
                         </tr>
                     @empty
-                        <tr><td colspan="22" class="text-center py-5 text-muted">No records found</td></tr>
+                        <tr><td colspan="23" class="text-center py-5 text-muted">No records found</td></tr>
                     @endforelse
                 </tbody>
                 <tfoot class="bg-light">
                     <tr class="fw-bold text-dark text-uppercase">
-                        <td colspan="15" class="text-end">Grand Totals</td>
+                        <td colspan="16" class="text-end">Grand Totals</td>
                         <td class="text-center">{{ $gQty }}</td>
                         <td class="text-center">{{ $gQty }}</td>
                         <td class="text-end">{{ number_format($gAmt, 2) }}</td>

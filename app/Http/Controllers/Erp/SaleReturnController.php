@@ -353,6 +353,20 @@ class SaleReturnController extends Controller
                 $q->where('status', $request->status);
             });
         }
+        if ($request->filled('return_type')) {
+            if ($request->return_type === 'exchange') {
+                $query->whereHas('saleReturn', function ($q) {
+                    $q->where('refund_type', 'exchange');
+                });
+            } elseif ($request->return_type === 'sale_return') {
+                $query->whereHas('saleReturn', function ($q) {
+                    $q->where(function ($sub) {
+                        $sub->whereNull('refund_type')
+                            ->orWhere('refund_type', '!=', 'exchange');
+                    });
+                });
+            }
+        }
 
         // Product Filters
         if ($request->filled('product_id'))
