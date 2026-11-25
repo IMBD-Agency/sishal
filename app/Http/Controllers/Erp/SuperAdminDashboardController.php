@@ -29,6 +29,8 @@ class SuperAdminDashboardController extends Controller
         foreach ($branches as $bId) {
             foreach ($ranges as $r) {
                 Cache::forget("super_admin_dash_" . self::CACHE_VERSION . "_{$bId}_{$r}");
+                Cache::forget("super_admin_dash_" . self::CACHE_VERSION . "_{$bId}_{$r}_summary");
+                Cache::forget("super_admin_dash_" . self::CACHE_VERSION . "_{$bId}_{$r}_statements");
                 Cache::forget("super_admin_dash_v40_{$bId}_{$r}");
                 Cache::forget("super_admin_dash_v39_{$bId}_{$r}");
                 Cache::forget("super_admin_dash_v37_{$bId}_{$r}");
@@ -43,7 +45,7 @@ class SuperAdminDashboardController extends Controller
         $this->checkSuperAdminAccess();
 
         $selectedBranchId = $request->get('branch_id', 'all');
-        $dateRange = $request->get('range', 'this_month');
+        $dateRange = $request->get('range', 'today');
 
         $branches = Branch::where('status', 'active')->select('id', 'name')->get();
         $siteTitle = GeneralSetting::value('site_title') ?? 'ERP SaaS';
@@ -71,15 +73,18 @@ class SuperAdminDashboardController extends Controller
         $this->checkSuperAdminAccess();
 
         $selectedBranchId = $request->get('branch_id', 'all');
-        $dateRange = $request->get('range', 'this_month');
+        $dateRange = $request->get('range', 'today');
+        $section = $request->get('section', 'all'); // 'summary', 'statements', or 'all'
 
         if ($request->boolean('refresh')) {
-            $cacheKey = "super_admin_dash_" . self::CACHE_VERSION . "_{$selectedBranchId}_{$dateRange}";
-            Cache::forget($cacheKey);
+            $baseKey = "super_admin_dash_" . self::CACHE_VERSION . "_{$selectedBranchId}_{$dateRange}";
+            Cache::forget($baseKey);
+            Cache::forget("{$baseKey}_summary");
+            Cache::forget("{$baseKey}_statements");
         }
 
         $branches = Branch::where('status', 'active')->select('id', 'name')->get();
-        $dashboardData = $this->fetchDashboardData($selectedBranchId, $dateRange, $branches);
+        $dashboardData = $this->fetchDashboardData($selectedBranchId, $dateRange, $branches, $section);
 
         return response()->json([
             'success' => true,
@@ -90,11 +95,32 @@ class SuperAdminDashboardController extends Controller
     /**
      * High-Performance Cache-Wrapped Dashboard Data Retrieval
      */
-    private function fetchDashboardData($selectedBranchId, $dateRange, $branches)
+    private function fetchDashboardData($selectedBranchId, $dateRange, $branches, $section = 'all')
     {
-        $cacheKey = "super_admin_dash_" . self::CACHE_VERSION . "_{$selectedBranchId}_{$dateRange}";
+        $baseKey = "super_admin_dash_" . self::CACHE_VERSION . "_{$selectedBranchId}_{$dateRange}";
 
-        return Cache::remember($cacheKey, 1800, function () use ($selectedBranchId, $dateRange, $branches) {
+        if ($section === 'summary') {
+            return Cache::remember("{$baseKey}_summary", 1800, function () use ($selectedBranchId, $dateRange, $branches) {
+                return [
+                    'todaySalesBranchWise' => $this->getTodaySalesBranchWise($branches, $selectedBranchId, $dateRange),
+                    'sixDaysSalesChart' => $this->getSixDaysSalesChart($selectedBranchId),
+                    'topSellingProducts' => $this->getTopSellingProducts($selectedBranchId, $dateRange),
+                ];
+            });
+        }
+
+        if ($section === 'statements') {
+            return Cache::remember("{$baseKey}_statements", 1800, function () use ($selectedBranchId, $dateRange, $branches) {
+                $monthsWindow = $this->getMonthsArrayForRange($dateRange);
+                return [
+                    'branchSalesStatement' => $this->getBranchSalesStatement($branches, $selectedBranchId, $monthsWindow, $dateRange),
+                    'grossSalesStatement' => $this->getGrossSalesStatement($selectedBranchId, $monthsWindow, $dateRange),
+                    'expenseStatement' => $this->getExpenseStatement($branches, $selectedBranchId, $monthsWindow),
+                ];
+            });
+        }
+
+        return Cache::remember($baseKey, 1800, function () use ($selectedBranchId, $dateRange, $branches) {
             $monthsWindow = $this->getMonthsArrayForRange($dateRange);
 
             return [
@@ -183,7 +209,8 @@ class SuperAdminDashboardController extends Controller
      */
     private function getTodaySalesBranchWise($branches, $selectedBranchId, $dateRange)
     {
-        $today = Carbon::today()->toDateString();
+        $todayStart = Carbon::today()->startOfDay()->format('Y-m-d H:i:s');
+        $todayEnd = Carbon::today()->endOfDay()->format('Y-m-d H:i:s');
         [$startBound, $endBound] = $this->getTimeframeBounds($dateRange);
 
         $activeBranches = $branches;
@@ -194,7 +221,7 @@ class SuperAdminDashboardController extends Controller
         // 1. Today Net POS Sales Amount (Pure Product Revenue: Gross Items + Exchanges - Returns)
         $todayPosAggregates = DB::table('pos_items')
             ->join('pos', 'pos_items.pos_sale_id', '=', 'pos.id')
-            ->whereDate('pos.sale_date', $today)
+            ->whereBetween('pos.sale_date', [$todayStart, $todayEnd])
             ->where('pos.status', '!=', 'cancelled')
             ->whereNull('pos_items.parent_item_id')
             ->when($selectedBranchId !== 'all' && is_numeric($selectedBranchId), function ($q) use ($selectedBranchId) {
@@ -208,7 +235,7 @@ class SuperAdminDashboardController extends Controller
         $todayPosQtyAggregates = DB::table('pos_items')
             ->join('pos', 'pos_items.pos_sale_id', '=', 'pos.id')
             ->leftJoin('products', 'pos_items.product_id', '=', 'products.id')
-            ->whereDate('pos.sale_date', $today)
+            ->whereBetween('pos.sale_date', [$todayStart, $todayEnd])
             ->where('pos.status', '!=', 'cancelled')
             ->when($selectedBranchId !== 'all' && is_numeric($selectedBranchId), function ($q) use ($selectedBranchId) {
                 return $q->where('pos.branch_id', (int)$selectedBranchId);
@@ -226,7 +253,7 @@ class SuperAdminDashboardController extends Controller
         // 1c. Today POS Exchanges (New Items Added: Qty & Amount)
         $todayExchangeAggregates = DB::table('pos_exchange_items')
             ->join('pos_exchanges', 'pos_exchange_items.pos_exchange_id', '=', 'pos_exchanges.id')
-            ->whereDate('pos_exchanges.exchange_date', $today)
+            ->whereBetween('pos_exchanges.exchange_date', [$todayStart, $todayEnd])
             ->where('pos_exchanges.status', 'completed')
             ->where('pos_exchange_items.type', 'new')
             ->when($selectedBranchId !== 'all' && is_numeric($selectedBranchId), function ($q) use ($selectedBranchId) {
@@ -238,7 +265,7 @@ class SuperAdminDashboardController extends Controller
             ->keyBy('branch_id');
 
         $todayExchangeDiscounts = DB::table('pos_exchanges')
-            ->whereDate('exchange_date', $today)
+            ->whereBetween('exchange_date', [$todayStart, $todayEnd])
             ->where('status', 'completed')
             ->when($selectedBranchId !== 'all' && is_numeric($selectedBranchId), function ($q) use ($selectedBranchId) {
                 return $q->where('branch_id', (int)$selectedBranchId);
@@ -251,7 +278,7 @@ class SuperAdminDashboardController extends Controller
         $todayReturnAggregates = DB::table('sale_returns')
             ->join('sale_return_items', 'sale_returns.id', '=', 'sale_return_items.sale_return_id')
             ->leftJoin('pos', 'sale_returns.pos_sale_id', '=', 'pos.id')
-            ->whereDate('sale_returns.return_date', $today)
+            ->whereBetween('sale_returns.return_date', [$todayStart, $todayEnd])
             ->where('sale_returns.status', '!=', 'rejected')
             ->when($selectedBranchId !== 'all' && is_numeric($selectedBranchId), function ($q) use ($selectedBranchId) {
                 return $q->where(function($sq) use ($selectedBranchId) {

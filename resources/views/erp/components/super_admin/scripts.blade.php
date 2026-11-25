@@ -180,32 +180,48 @@
             toggleOverlays(true);
         }
 
-        let dataUrl = `{{ route('erp.super_admin.dashboard.data') }}?branch_id=${branchId}&range=${range}`;
+        let baseUrl = `{{ route('erp.super_admin.dashboard.data') }}?branch_id=${branchId}&range=${range}`;
         if (isRefresh) {
-            dataUrl += `&refresh=1`;
+            baseUrl += `&refresh=1`;
         }
 
-        fetch(dataUrl, {
+        const fetchOptions = {
             headers: {
                 'X-Requested-With': 'XMLHttpRequest',
                 'Accept': 'application/json'
             }
-        })
-        .then(response => response.json())
-        .then(res => {
-            if (res.success && res.data) {
-                updateDashboardDOM(res.data);
-            }
-        })
-        .catch(err => {
-            console.error('Failed to update dashboard data via AJAX', err);
-        })
-        .finally(() => {
-            toggleOverlays(false);
-            if (refreshIcon) {
-                refreshIcon.classList.remove('fa-spin');
-            }
-        });
+        };
+
+        // Stage 1: Load fast summary sections (Today Sales, 6-Days Chart, Top Products) immediately
+        fetch(`${baseUrl}&section=summary`, fetchOptions)
+            .then(response => response.json())
+            .then(res => {
+                if (res.success && res.data) {
+                    updateDashboardDOM(res.data);
+                }
+            })
+            .catch(err => {
+                console.error('Failed to update dashboard summary via AJAX', err);
+            })
+            .finally(() => {
+                // Stage 2: Load heavy multi-month Statements in background without blocking top cards
+                fetch(`${baseUrl}&section=statements`, fetchOptions)
+                    .then(response => response.json())
+                    .then(res => {
+                        if (res.success && res.data) {
+                            updateDashboardDOM(res.data);
+                        }
+                    })
+                    .catch(err => {
+                        console.error('Failed to update dashboard statements via AJAX', err);
+                    })
+                    .finally(() => {
+                        toggleOverlays(false);
+                        if (refreshIcon) {
+                            refreshIcon.classList.remove('fa-spin');
+                        }
+                    });
+            });
     }
 
     function updateDashboardDOM(data) {
