@@ -365,6 +365,7 @@ Route::prefix('erp')->middleware(['auth', 'admin'])->group(function () {
     Route::get('/dashboard/data', [DashboardController::class, 'getDashboardData'])->name('erp.dashboard.data');
     Route::get('/super-admin-dashboard', [SuperAdminDashboardController::class, 'index'])->name('erp.super_admin.dashboard');
     Route::get('/super-admin-dashboard/data', [SuperAdminDashboardController::class, 'getData'])->name('erp.super_admin.dashboard.data');
+    Route::get('/debug-sales-discrepancy', [SuperAdminDashboardController::class, 'debugSalesDiscrepancy'])->name('erp.debug.sales_discrepancy');
     Route::get('/profile', [\App\Http\Controllers\Erp\ProfileController::class, 'show'])->name('erp.profile');
     Route::put('/profile', [\App\Http\Controllers\Erp\ProfileController::class, 'update'])->name('erp.profile.update');
     Route::put('/profile/password', [\App\Http\Controllers\Erp\ProfileController::class, 'updatePassword'])->name('erp.profile.password');
