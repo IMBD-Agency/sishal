@@ -732,11 +732,27 @@ class PosController extends Controller
                 ")
                 ->first();
 
-            // Query return totals for the filtered items
+            // Query return totals for the filtered items (fallback to pos_sale_id when no item-level filter is active)
+            $hasItemLevelFilter = $request->filled('product_id')
+                || $request->filled('style_number')
+                || $request->filled('category_id')
+                || $request->filled('brand_id')
+                || $request->filled('season_id')
+                || $request->filled('gender_id')
+                || $request->filled('product_type')
+                || $request->filled('search');
+
             $filteredItemIds = clone $query;
+            $filteredPosIdsForReturns = clone $query;
             $returnTotals = \DB::table('sale_return_items')
                 ->join('sale_returns', 'sale_return_items.sale_return_id', '=', 'sale_returns.id')
-                ->whereIn('sale_return_items.sale_item_id', $filteredItemIds->select('pos_items.id'))
+                ->where('sale_returns.status', '!=', 'rejected')
+                ->where(function ($q) use ($hasItemLevelFilter, $filteredItemIds, $filteredPosIdsForReturns) {
+                    $q->whereIn('sale_return_items.sale_item_id', $filteredItemIds->select('pos_items.id'));
+                    if (!$hasItemLevelFilter) {
+                        $q->orWhereIn('sale_returns.pos_sale_id', $filteredPosIdsForReturns->select('pos_items.pos_sale_id')->distinct());
+                    }
+                })
                 ->selectRaw("
                     SUM(CASE WHEN sale_returns.refund_type != 'exchange' THEN sale_return_items.returned_qty ELSE 0 END) as reg_ret_qty,
                     SUM(CASE WHEN sale_returns.refund_type != 'exchange' THEN sale_return_items.total_price ELSE 0 END) as reg_ret_amt,

@@ -1529,9 +1529,17 @@ class SuperAdminDashboardController extends Controller
                 ->selectRaw('COALESCE(SUM(pos.vat_amount), 0) as total_vat, COALESCE(SUM(pos.exchange_amount), 0) as total_exchange')
                 ->first();
 
-            $sellListReturnTotals = empty($filteredItemIds) ? null : DB::table('sale_return_items')
+            $sellListReturnTotals = empty($filteredItemIds) && empty($filteredPosIds) ? null : DB::table('sale_return_items')
                 ->join('sale_returns', 'sale_return_items.sale_return_id', '=', 'sale_returns.id')
-                ->whereIn('sale_return_items.sale_item_id', $filteredItemIds)
+                ->where('sale_returns.status', '!=', 'rejected')
+                ->where(function ($q) use ($filteredItemIds, $filteredPosIds) {
+                    if (!empty($filteredItemIds)) {
+                        $q->whereIn('sale_return_items.sale_item_id', $filteredItemIds);
+                    }
+                    if (!empty($filteredPosIds)) {
+                        $q->orWhereIn('sale_returns.pos_sale_id', $filteredPosIds);
+                    }
+                })
                 ->selectRaw("
                     COALESCE(SUM(CASE WHEN sale_returns.refund_type != 'exchange' THEN sale_return_items.total_price ELSE 0 END), 0) as reg_ret_amt,
                     COALESCE(SUM(CASE WHEN sale_returns.refund_type = 'exchange' THEN sale_return_items.total_price ELSE 0 END), 0) as exch_ret_amt
