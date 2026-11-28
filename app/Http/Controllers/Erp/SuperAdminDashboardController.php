@@ -1824,6 +1824,57 @@ class SuperAdminDashboardController extends Controller
                 }
             }
 
+            // [9] Dashboard Return Items NOT matched in Sell List ($filteredItemIds)
+            $unmatchedDashReturns = DB::table('sale_returns')
+                ->join('sale_return_items', 'sale_returns.id', '=', 'sale_return_items.sale_return_id')
+                ->leftJoin('pos', 'sale_returns.pos_sale_id', '=', 'pos.id')
+                ->leftJoin('pos_items', 'sale_return_items.sale_item_id', '=', 'pos_items.id')
+                ->whereBetween('sale_returns.return_date', [$startStr, $endStr])
+                ->where('sale_returns.status', '!=', 'rejected')
+                ->where(function ($sq) use ($bId) {
+                    $sq->where(function ($bSq) use ($bId) {
+                        $bSq->where('sale_returns.return_to_type', 'branch')
+                            ->where('sale_returns.return_to_id', $bId);
+                    })->orWhere(function ($pSq) use ($bId) {
+                        $pSq->whereNull('sale_returns.return_to_type')
+                            ->where('pos.branch_id', $bId);
+                    })->orWhere('sale_returns.return_to_id', $bId);
+                })
+                ->when(!empty($filteredItemIds), function ($q) use ($filteredItemIds) {
+                    return $q->where(function ($sub) use ($filteredItemIds) {
+                        $sub->whereNull('sale_return_items.sale_item_id')
+                            ->orWhereNotIn('sale_return_items.sale_item_id', $filteredItemIds);
+                    });
+                })
+                ->select(
+                    'sale_returns.id as return_id',
+                    'sale_returns.pos_sale_id',
+                    'sale_returns.return_date',
+                    'sale_returns.refund_type',
+                    'sale_returns.status',
+                    'sale_returns.return_to_type',
+                    'sale_returns.return_to_id',
+                    'sale_return_items.id as return_item_id',
+                    'sale_return_items.sale_item_id',
+                    'sale_return_items.returned_qty',
+                    'sale_return_items.total_price',
+                    'pos.sale_number',
+                    'pos.branch_id as pos_branch_id',
+                    'pos.sale_date',
+                    'pos_items.parent_item_id'
+                )
+                ->get();
+
+            if ($unmatchedDashReturns->isNotEmpty()) {
+                $lines[] = "  [9] Dashboard Return Items NOT matched in Sell List:";
+                foreach ($unmatchedDashReturns as $row) {
+                    $lines[] = "      - Return #{$row->return_id} (Item #{$row->return_item_id}) | Amt: {$row->total_price} | Qty: {$row->returned_qty} | Type: {$row->refund_type} | Status: {$row->status}";
+                    $lines[] = "        ReturnDate: {$row->return_date} | ReturnTo: " . ($row->return_to_type ?? 'null') . "#" . ($row->return_to_id ?? 'null');
+                    $lines[] = "        pos_sale_id: " . ($row->pos_sale_id ?? 'NULL') . " (" . ($row->sale_number ?? 'N/A') . ", Branch: " . ($row->pos_branch_id ?? 'N/A') . ", SaleDate: " . ($row->sale_date ?? 'N/A') . ")";
+                    $lines[] = "        sale_item_id: " . ($row->sale_item_id ?? 'NULL') . " | pos_items.parent_item_id: " . ($row->parent_item_id ?? 'NULL');
+                }
+            }
+
             $lines[] = "";
         }
 
