@@ -271,12 +271,17 @@
                         if ($isCombo) {
                             $discountDisplay = 'Combo Offer';
                         } else {
-                            $originalPrice = @$item->product->price ?? @$item->unit_price;
-                            $unitPrice = @$item->unit_price;
-                            $discountPercent = ($originalPrice && $originalPrice > 0 && $unitPrice < $originalPrice)
-                                ? number_format((($originalPrice - $unitPrice) / $originalPrice) * 100, 2) . '%'
-                                : '0.00%';
-                            $discountDisplay = $discountPercent;
+                            $lineGross = (float) ($item->quantity * $item->unit_price);
+                            $lineNet = (float) $item->total_price;
+                            if ($lineGross > 0 && $lineNet < $lineGross) {
+                                $discountDisplay = number_format((($lineGross - $lineNet) / $lineGross) * 100, 2) . '%';
+                            } else {
+                                $originalPrice = @$item->product->price ?? @$item->unit_price;
+                                $unitPrice = @$item->unit_price;
+                                $discountDisplay = ($originalPrice && $originalPrice > 0 && $unitPrice < $originalPrice)
+                                    ? number_format((($originalPrice - $unitPrice) / $originalPrice) * 100, 2) . '%'
+                                    : '0.00%';
+                            }
                         }
                     @endphp
                     <td>{{ $discountDisplay }}</td>
