@@ -148,7 +148,7 @@ class PosController extends Controller
             $pos->change_amount = $changeGiven;
             $pos->estimated_delivery_date = $request->estimated_delivery_date;
             $pos->estimated_delivery_time = $request->estimated_delivery_time;
-            $pos->status = 'pending'; // or 'pending' if you want manual approval
+            $pos->status = 'delivered';
             $pos->notes = $request->notes;
             $pos->sale_type = $request->sale_type ?? 'MRP';
             $pos->courier_id = $request->courier_id;
@@ -236,7 +236,7 @@ class PosController extends Controller
                         'unit_cost' => $this->calculateItemCost($product, $item['variation_id'] ?? null),
                         'total_price' => $itemNetTotal,
                         'current_position_type' => 'branch',
-                        'current_position_id' => $request->branch_id,
+                        'current_position_id' => null,
                         'sort_order' => $index
                     ]);
 
@@ -282,7 +282,7 @@ class PosController extends Controller
                                 'unit_cost' => $this->calculateItemCost($comboItem->product, $comboItem->variation_id),
                                 'total_price' => 0,
                                 'current_position_type' => 'branch',
-                                'current_position_id' => $request->branch_id,
+                                'current_position_id' => null,
                                 'sort_order' => $index
                             ]);
                         }
@@ -314,7 +314,7 @@ class PosController extends Controller
                         'unit_cost' => $this->calculateItemCost($product, $item['variation_id'] ?? null),
                         'total_price' => $itemNetTotal,
                         'current_position_type' => 'branch',
-                        'current_position_id' => $request->branch_id,
+                        'current_position_id' => null,
                         'sort_order' => $index
                     ]);
 
@@ -388,21 +388,12 @@ class PosController extends Controller
                 if ($invoice->paid_amount >= ($invoice->total_amount ?? 0)) {
                     $invoice->status = 'paid';
                     $invoice->due_amount = 0;
-                    // Auto-set POS status to delivered when fully paid
-                    $pos->status = 'delivered';
-                    // Move items to customer (delivered) - reload items to ensure they're available
-                    $pos->load('items');
-                    foreach ($pos->items as $item) {
-                        $item->current_position_id = null;
-                        $item->save();
-                    }
                 } elseif ($invoice->paid_amount > 0) {
                     $invoice->status = 'partial';
                 } else {
                     $invoice->status = 'unpaid';
                 }
                 $invoice->save();
-                $pos->save(); // Save the status change
 
                 if ($pos->customer_id) {
                     Balance::create([

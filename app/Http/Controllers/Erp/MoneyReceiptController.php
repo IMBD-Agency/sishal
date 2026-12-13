@@ -304,30 +304,7 @@ class MoneyReceiptController extends Controller
             if ($request->invoice_id) {
                 $invoice = Invoice::lockForUpdate()->find($request->invoice_id);
                 if ($invoice) {
-                    if ($pos && $posDelivery > 0) {
-                        $totalRecorded = Payment::where('invoice_id', $invoice->id)->orWhere('pos_id', $pos->id)->sum('amount');
-                        $netSaleLimit = max(0, (float)$pos->total_amount - $posDelivery);
-                        if ($totalRecorded >= $netSaleLimit) {
-                            $invoice->paid_amount = $invoice->total_amount;
-                            $invoice->due_amount = 0;
-                            $invoice->status = 'paid';
-                            $pos->status = 'delivered';
-                            $pos->save();
-                        } else {
-                            $invoice->paid_amount = min($invoice->total_amount, $totalRecorded + $posDelivery);
-                            $invoice->due_amount = max(0, $invoice->total_amount - $invoice->paid_amount);
-                            $invoice->status = 'partial';
-                        }
-                    } else {
-                        $invoice->paid_amount += $effectiveAmount;
-                        $invoice->due_amount = max(0, $invoice->total_amount - $invoice->paid_amount);
-                        if ($invoice->paid_amount >= $invoice->total_amount) {
-                            $invoice->status = 'paid';
-                        } elseif ($invoice->paid_amount > 0) {
-                            $invoice->status = 'partial';
-                        }
-                    }
-                    $invoice->save();
+                    $this->syncInvoiceAfterReceipt($invoice, $pos, $effectiveAmount);
                 }
             }
 
@@ -547,29 +524,9 @@ class MoneyReceiptController extends Controller
 
             // Update New Invoice
             if ($request->invoice_id) {
-                $invoice = Invoice::find($request->invoice_id);
+                $invoice = Invoice::lockForUpdate()->find($request->invoice_id);
                 if ($invoice) {
-                    if ($pos && $posDelivery > 0) {
-                        $totalRecorded = Payment::where('invoice_id', $invoice->id)->orWhere('pos_id', $pos->id)->sum('amount');
-                        $netSaleLimit = max(0, (float)$pos->total_amount - $posDelivery);
-                        if ($totalRecorded >= $netSaleLimit) {
-                            $invoice->paid_amount = $invoice->total_amount;
-                            $invoice->due_amount = 0;
-                            $invoice->status = 'paid';
-                            $pos->status = 'delivered';
-                            $pos->save();
-                        } else {
-                            $invoice->paid_amount = min($invoice->total_amount, $totalRecorded + $posDelivery);
-                            $invoice->due_amount = max(0, $invoice->total_amount - $invoice->paid_amount);
-                            $invoice->status = 'partial';
-                        }
-                    } else {
-                        $invoice->paid_amount += $effectiveAmount;
-                        $invoice->due_amount = max(0, $invoice->total_amount - $invoice->paid_amount);
-                        if ($invoice->paid_amount >= $invoice->total_amount) $invoice->status = 'paid';
-                        else $invoice->status = 'partial';
-                    }
-                    $invoice->save();
+                    $this->syncInvoiceAfterReceipt($invoice, $pos, $effectiveAmount);
                 }
             }
 
@@ -703,6 +660,63 @@ class MoneyReceiptController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             return back()->with('error', 'Error deleting receipt: ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Update invoice paid/due/status after recording a receipt, and mark any
+     * linked pending POS sale as delivered once the invoice is fully paid.
+     */
+    private function syncInvoiceAfterReceipt(Invoice $invoice, ?Pos $pos, float $effectiveAmount): void
+    {
+        $posDelivery = floatval($pos?->delivery ?? 0);
+
+        if ($pos && $posDelivery > 0) {
+            $totalRecorded = Payment::where('invoice_id', $invoice->id)->orWhere('pos_id', $pos->id)->sum('amount');
+            $netSaleLimit = max(0, (float)$pos->total_amount - $posDelivery);
+            if ($totalRecorded >= $netSaleLimit) {
+                $invoice->paid_amount = $invoice->total_amount;
+                $invoice->due_amount = 0;
+                $invoice->status = 'paid';
+                $this->markPosDeliveredIfPending($pos);
+            } else {
+                $invoice->paid_amount = min($invoice->total_amount, $totalRecorded + $posDelivery);
+                $invoice->due_amount = max(0, $invoice->total_amount - $invoice->paid_amount);
+                $invoice->status = 'partial';
+            }
+        } else {
+            $invoice->paid_amount += $effectiveAmount;
+            $invoice->due_amount = max(0, $invoice->total_amount - $invoice->paid_amount);
+            if ($invoice->paid_amount >= $invoice->total_amount) {
+                $invoice->status = 'paid';
+                $invoice->due_amount = 0;
+                $this->markPosDeliveredIfPending($pos);
+            } elseif ($invoice->paid_amount > 0) {
+                $invoice->status = 'partial';
+            }
+        }
+
+        $invoice->save();
+    }
+
+    /**
+     * Mark a pending POS sale as delivered and clear item branch positions.
+     */
+    private function markPosDeliveredIfPending(?Pos $pos): void
+    {
+        if (!$pos || $pos->status !== 'pending') {
+            return;
+        }
+
+        $pos->status = 'delivered';
+        $pos->save();
+
+        $pos->load('items');
+        foreach ($pos->items as $item) {
+            if ($item->current_position_id !== null) {
+                $item->current_position_id = null;
+                $item->save();
+            }
         }
     }
 
