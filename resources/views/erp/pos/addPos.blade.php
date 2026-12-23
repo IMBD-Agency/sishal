@@ -20,8 +20,8 @@
 
     <div class="container-fluid px-0 h-100 position-relative" style="overflow: hidden;">
         <div class="row g-0 h-100">
-            <!-- Left Side: Product Selection (65%) -->
-            <div class="col-lg-8 col-xl-8 h-100 d-flex flex-column border-end position-relative">
+            <!-- Left Side: Product Selection (58%) -->
+            <div class="col-lg-7 col-xl-7 h-100 d-flex flex-column border-end position-relative">
                 <!-- Search & Filters -->
                 <div class="bg-white p-3 border-bottom shadow-sm z-1">
                     <div class="row g-3">
@@ -74,7 +74,7 @@
 
                 <!-- Products Grid (Scrollable) -->
                 <div class="flex-grow-1 overflow-auto p-3 bg-light" id="productsContainer">
-                    <div class="row row-cols-2 row-cols-md-4 row-cols-xl-5 g-3" id="productsGrid">
+                    <div class="row row-cols-2 row-cols-md-3 row-cols-xl-4 g-3" id="productsGrid">
                         <!-- JS Will Populate This -->
                         <div class="col-12 text-center py-5">
                             <div class="spinner-border text-primary" role="status"></div>
@@ -90,8 +90,8 @@
                 </div>
             </div>
 
-            <!-- Right Side: POS Terminal (35%) -->
-            <div class="col-lg-4 col-xl-4 h-100 d-flex flex-column bg-white shadow-lg z-2">
+            <!-- Right Side: POS Terminal (42%) -->
+            <div class="col-lg-5 col-xl-5 h-100 d-flex flex-column bg-white shadow-lg z-2 pos-checkout-panel">
                 <!-- 1. Customer Selection -->
                 <div class="p-2 px-3 border-bottom terminal-header">
                      <div class="terminal-section-title mb-1">Customer Information</div>
@@ -220,8 +220,8 @@
                              </div>
                              <input type="number" step="any" class="form-control form-control-sm text-end fw-bold" id="paidAmountInput" name="paid_amount" value="0">
                              <div class="d-flex justify-content-between border-top pt-1 mt-1" id="changeRow">
-                                <span class="terminal-section-title m-0" id="changeLabel" style="font-size: 0.7rem;">Change</span>
-                                <span class="fw-bold text-success" id="changeDisplay" style="font-size: 0.9rem;">0.00</span>
+                                <span class="terminal-section-title m-0" id="changeLabel">Change</span>
+                                <span class="fw-bold text-success" id="changeDisplay">0.00</span>
                             </div>
                          </div>
 
@@ -667,25 +667,25 @@ $(document).ready(function() {
             tbody.append(`
                 <tr class="align-middle border-bottom">
                     <td class="ps-2 py-3">
-                        <div class="fw-bold text-dark mb-0">${item.name}</div>
+                        <div class="fw-bold text-dark mb-1 pos-cart-item-name">${item.name}</div>
                         <div class="d-flex align-items-center flex-wrap gap-2 mt-1">
                             ${canEditItemPrice ? `
-                            <div class="d-inline-flex align-items-center bg-white border border-success-subtle rounded px-1 py-0 shadow-sm" title="Edit Unit Price (Min: ৳${(item.costPrice || 0).toFixed(2)})">
-                                <span class="text-success fw-bold extra-small me-1">৳</span>
-                                <input type="number" step="any" min="${item.costPrice > 0 ? item.costPrice : 0.01}" class="form-control form-control-sm p-0 border-0 text-success fw-bold bg-transparent"
-                                       value="${item.price}" style="width: 70px; font-size: 0.78rem; outline: none; box-shadow: none;"
+                            <div class="d-inline-flex align-items-center bg-white border border-success-subtle rounded px-2 py-0 shadow-sm" title="Edit Unit Price (Min: ৳${(item.costPrice || 0).toFixed(2)})">
+                                <span class="text-success fw-bold pos-price-currency me-1">৳</span>
+                                <input type="number" step="any" min="${item.costPrice > 0 ? item.costPrice : 0.01}" class="form-control form-control-sm p-0 border-0 text-success fw-bold bg-transparent pos-price-input"
+                                       value="${item.price}" style="width: 78px; outline: none; box-shadow: none;"
                                        oninput="manualUpdatePrice('${item.cartId}', this.value, this)"
                                        onblur="validatePriceOnBlur('${item.cartId}', this)"
                                        onkeydown="if(event.key === 'Enter') { this.blur(); }"
                                        onclick="this.select()" onfocus="this.select()">
                             </div>` : `
                             <div class="d-inline-flex align-items-center bg-light border border-secondary-subtle rounded px-2 py-0 shadow-sm" title="Unit Price: ৳${parseFloat(item.price).toFixed(2)} (Locked)">
-                                <span class="text-success fw-bold extra-small me-1">৳</span>
-                                <span class="text-dark fw-bold" style="font-size: 0.78rem;">${parseFloat(item.price).toFixed(2)}</span>
-                                <i class="fas fa-lock ms-1 text-muted opacity-75" style="font-size: 0.65rem;" title="Price Locked"></i>
+                                <span class="text-success fw-bold pos-price-currency me-1">৳</span>
+                                <span class="text-dark fw-bold pos-price-locked">${parseFloat(item.price).toFixed(2)}</span>
+                                <i class="fas fa-lock ms-1 text-muted opacity-75" style="font-size: 0.7rem;" title="Price Locked"></i>
                             </div>`}
-                            <span class="badge bg-secondary bg-opacity-10 text-secondary border-0 extra-small">Stock: ${item.maxStock}</span>
-                            ${item.styleNo ? `<span class="badge bg-info bg-opacity-10 text-info border-0 extra-small">Style: ${item.styleNo}</span>` : ''}
+                            <span class="badge pos-stock-badge">Stock: ${item.maxStock}</span>
+                            ${item.styleNo ? `<span class="badge pos-style-badge">Style: ${item.styleNo}</span>` : ''}
                         </div>
                     </td>
                     <td class="text-center px-0">
@@ -701,7 +701,7 @@ $(document).ready(function() {
                             <button type="button" class="qty-control border-0 shadow-sm" onclick="updateQty('${item.cartId}', 1)"><i class="fas fa-plus"></i></button>
                         </div>
                     </td>
-                    <td class="text-end fw-bold text-dark pe-3 h6 mb-0" id="item-total-${item.cartId}">${itemTotal.toFixed(2)}</td>
+                    <td class="text-end fw-bold text-dark pe-3 pos-item-total mb-0" id="item-total-${item.cartId}">${itemTotal.toFixed(2)}</td>
                     <td class="text-center pe-2">
                         <button type="button" class="btn-remove-item text-danger border-0 bg-transparent p-2" onclick="removeFromCart('${item.cartId}')" title="Remove Item">
                             <i class="fas fa-times-circle fa-lg"></i>
