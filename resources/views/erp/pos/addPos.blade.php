@@ -433,22 +433,17 @@ $(document).ready(function() {
                 _token: $('meta[name="csrf-token"]').attr('content')
             },
             success: function(response) {
-                if (response.success) {
-                    // Since the API doesn't return the customer object, we'll add it manually
-                    // We'll use a temporary ID and reload the page or refetch customers
-                    const newOption = new Option(`${name} (${phone})`, 'temp-new', true, true);
+                if (response.success && response.customer && response.customer.id) {
+                    const customer = response.customer;
+                    const displayText = customer.phone ? `${customer.name} (${customer.phone})` : customer.name;
+                    const newOption = new Option(displayText, customer.id, true, true);
                     $('#customerSelect').append(newOption).trigger('change');
                     
                     // Close modal and reset form
                     $('#quickAddCustomerModal').modal('hide');
                     $form[0].reset();
                     
-                    showSuccess('Customer added successfully! Refreshing list...');
-                    
-                    // Reload the page after 1 second to get the updated customer list
-                    setTimeout(() => {
-                        location.reload();
-                    }, 1000);
+                    showSuccess('Customer added and selected successfully!');
                 } else {
                     showError('Failed to add customer. Please try again.');
                 }
